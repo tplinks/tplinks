@@ -1,7 +1,7 @@
 <script>
   // AS-SET 落地页正文(边缘 SSR)。纯展示,零 app 依赖。
   import { assetText } from './strings.js'
-  let { lang = 'zh', setKey, source = '', descr = '', count = 0, members = [], brand = 'PEER.AS' } = $props()
+  let { lang = 'zh', setKey, source = '', descr = '', count = 0, members = [], brand = 'TPLINKS' } = $props()
   const x = assetText(lang, { key: setKey, source, descr, count, brand })
   // 成员链接:纯 ASN(AS\d+) -> /<num>;子 as-set / 带来源键 -> /asset/<key>
   function href(m) {

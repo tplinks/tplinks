@@ -62,16 +62,34 @@ SEG_CAP = 48
 
 
 def _autnums(url: str) -> dict[int, str]:
-    """APNIC autnums(handle 作 ASN 名), 缓存复用; 失败返回空(降级到 config 注册表)。"""
+    """读取 APNIC/thyme 的 ASN 名称表。
+
+    这个文件并不是权威 WHOIS；历史缓存里可能把已分配 ASN 标成
+    ``UNASSIGNED``，因此：
+      1. 缓存超过 24 小时就刷新；
+      2. 忽略 UNASSIGNED/UNALLOCATED/RESERVED 等占位值；
+      3. 真正的 RIR aut-num 数据由 _apnic_autnums() 作为后备来源补齐。
+    """
     import requests
     cache = util.CACHE_DIR / "autnums.txt"
+    stale = True
     try:
-        if not cache.exists() or cache.stat().st_size < 10000:
+        stale = (not cache.exists() or cache.stat().st_size < 10000 or
+                 (time.time() - cache.stat().st_mtime) > 86400)
+        if stale:
             util.log(f"  下载 ASN 名称表: {url}")
-            cache.write_text(requests.get(url, timeout=180).text, encoding="utf-8", errors="replace")
+            r = requests.get(url, timeout=180)
+            r.raise_for_status()
+            tmp = cache.with_suffix(".tmp")
+            tmp.write_text(r.text, encoding="utf-8", errors="replace")
+            tmp.replace(cache)
     except Exception as e:  # noqa
-        util.log(f"  ! autnums 下载失败({e}); ASN 名仅用 config 注册表", err=True)
-        return {}
+        if not cache.exists():
+            util.log(f"  ! autnums 下载失败({e}); ASN 名仅用 RIR/config 后备来源", err=True)
+            return {}
+        util.log(f"  ! autnums 刷新失败({e}); 继续使用旧缓存 + RIR 后备", err=True)
+
+    bad = {"UNASSIGNED", "UNALLOCATED", "RESERVED", "UNKNOWN", "N/A", "NONE"}
     out: dict[int, str] = {}
     for line in cache.read_text(encoding="utf-8", errors="replace").splitlines():
         p = line.strip().split(None, 1)
@@ -79,8 +97,72 @@ def _autnums(url: str) -> dict[int, str]:
             continue
         full = p[1].rsplit(",", 1)[0].strip()
         handle = full.split(" - ", 1)[0].strip()
-        if handle:
-            out[int(p[0])] = handle[:40]
+        if handle and handle.upper() not in bad:
+            out[int(p[0])] = handle[:80]
+    return out
+
+
+def _apnic_autnums() -> dict[int, str]:
+    """从 APNIC 权威 aut-num dump 补齐 thyme 名称表中的缺失 ASN。
+
+    APNIC 的完整 aut-num 对象只有几 MB，适合作为低频缓存。只提取
+    aut-num/as-name，避免把 WHOIS 联系人等无关信息加载进内存。
+    """
+    import gzip
+    import requests
+
+    cache = util.CACHE_DIR / "apnic.db.aut-num.gz"
+    url = "https://ftp.apnic.net/apnic/whois/apnic.db.aut-num.gz"
+    try:
+        if not cache.exists() or cache.stat().st_size < 100000 or (time.time() - cache.stat().st_mtime) > 7 * 86400:
+            util.log(f"  下载 APNIC 权威 aut-num: {url}")
+            r = requests.get(url, timeout=180, stream=True)
+            r.raise_for_status()
+            tmp = cache.with_suffix(".tmp")
+            with tmp.open("wb") as f:
+                for chunk in r.iter_content(chunk_size=1024 * 1024):
+                    if chunk:
+                        f.write(chunk)
+            tmp.replace(cache)
+    except Exception as e:  # noqa
+        if not cache.exists():
+            util.log(f"  ! APNIC aut-num 后备下载失败: {e}", err=True)
+            return {}
+        util.log(f"  ! APNIC aut-num 刷新失败: {e}; 使用旧后备缓存", err=True)
+
+    out: dict[int, str] = {}
+    cur_asn = None
+    cur_name = None
+    try:
+        with gzip.open(cache, "rt", encoding="latin-1", errors="replace") as f:
+            for raw in f:
+                line = raw.rstrip("\r\n")
+                if not line.strip():
+                    if cur_asn is not None and cur_name:
+                        out[cur_asn] = cur_name[:80]
+                    cur_asn = cur_name = None
+                    continue
+                if line[:1].isspace():
+                    continue
+                key, sep, value = line.partition(":")
+                if not sep:
+                    continue
+                key = key.strip().lower()
+                value = value.strip()
+                if key == "aut-num" and value.upper().startswith("AS"):
+                    try:
+                        cur_asn = int(value[2:])
+                    except ValueError:
+                        cur_asn = None
+                elif key == "as-name" and cur_asn is not None and not cur_name:
+                    if value.upper() not in {"UNASSIGNED", "UNALLOCATED", "RESERVED"}:
+                        cur_name = value
+            if cur_asn is not None and cur_name:
+                out[cur_asn] = cur_name[:80]
+    except Exception as e:  # noqa
+        util.log(f"  ! APNIC aut-num 解析失败: {e}", err=True)
+        return {}
+    util.log(f"  APNIC aut-num: {len(out):,} 名")
     return out
 
 
@@ -246,7 +328,7 @@ def _export_family(con, cfg: dict, pq: Path, family: int, geo_on: bool = True, h
     # 才能把精确 IP/子网查询裁到 1 个文件(多线程并行写会打乱、每文件跨满全表 -> 索引失效)。
     (pq / f"prefixes{suffix}").mkdir(parents=True, exist_ok=True)
     con.execute("PRAGMA threads=1;")
-    con.execute("SET preserve_insertion_order=true;")
+    con.execute("SET preserve_insertion_order=false;")
     con.execute(f"""
         COPY (
           SELECT pid, prefix, ip_start::{iptype} AS ip_start, ip_end::{iptype} AS ip_end,
@@ -268,45 +350,197 @@ def _export_family(con, cfg: dict, pq: Path, family: int, geo_on: bool = True, h
     # is_best 是供详情/路由图使用的「代表观测路径」: 先取完整路径中 peer 观测最多者, 再以原始长度和
     # 路径串稳定破同票。不同 peer 的 BGP best path 不能聚合成一条「全球最优路径」; AS_PATH 搜索的
     # 主导性另按所有匹配路径的 peer 权重之和计算, 不能复用 is_best。
-    con.execute(f"""
+    # paths{suffix}: 每前缀去重 path(<=PATH_CAP)，按 pid 分批导出。
+    #
+    # v4 pathobs 约 8000 万行，一次 ROW_NUMBER() OVER
+    # 会产生巨大的内存工作集，在 3~5 GiB memory_limit 下 OOM。
+    #
+    # pid 在 prefix 中是 1..N 连续整数，并且与 ip_start 顺序一致。
+    # 每 10000 个 prefix 一批，已经用真实数据测试成功。
+
+    paths_dir = pq / f"paths{suffix}"
+    paths_dir.mkdir(parents=True, exist_ok=True)
+
+    con.execute("PRAGMA threads=1;")
+    con.execute("SET preserve_insertion_order=false;")
+
+    batch_size = 10000
+
+    n_prefix_family = con.execute(
+        "SELECT count(*) FROM prefix WHERE family=?",
+        [family]
+    ).fetchone()[0]
+
+    util.log(
+        f"  paths v{family}: {n_prefix_family:,} prefix, "
+        f"每批 {batch_size:,} prefix"
+    )
+
+    pid_min, pid_max = con.execute(
+        "SELECT min(pid), max(pid) FROM prefix WHERE family=?",
+        [family]
+    ).fetchone()
+
+    for batch_start in range(int(pid_min), int(pid_max) + 1, batch_size):
+        batch_end = min(
+            batch_start + batch_size - 1,
+            int(pid_max)
+        )
+
+        batch_no = (batch_start - 1) // batch_size
+
+        util.log(
+            f"    paths v{family}: batch {batch_no}: "
+            f"pid {batch_start:,}-{batch_end:,}"
+        )
+
+        con.execute(f"""
         COPY (
           WITH p AS (
-            SELECT pid, ' ' || path_clean || ' ' AS path_str,
-                   list_transform(string_split(path_clean,' '), x -> TRY_CAST(x AS BIGINT)) AS path_arr,
-                   CASE WHEN path_raw = path_clean THEN NULL
-                        ELSE list_transform(string_split(path_raw,' '), x -> TRY_CAST(x AS BIGINT))
-                   END AS path_arr_raw,
-                   path_len, n_peers,
-                   row_number() OVER (
-                     PARTITION BY pid
-                     ORDER BY n_peers DESC, path_len ASC, path_clean ASC, path_raw ASC
-                   ) AS rn
-            FROM pathobs WHERE family={family}
+            SELECT
+              pid,
+              ' ' || path_clean || ' ' AS path_str,
+
+              list_transform(
+                string_split(path_clean, ' '),
+                x -> TRY_CAST(x AS BIGINT)
+              ) AS path_arr,
+
+              CASE
+                WHEN path_raw = path_clean THEN NULL
+                ELSE list_transform(
+                  string_split(path_raw, ' '),
+                  x -> TRY_CAST(x AS BIGINT)
+                )
+              END AS path_arr_raw,
+
+              path_len,
+              n_peers,
+
+              row_number() OVER (
+                PARTITION BY pid
+                ORDER BY
+                  n_peers DESC,
+                  path_len ASC,
+                  path_clean ASC,
+                  path_raw ASC
+              ) AS rn
+
+            FROM pathobs
+            WHERE family={family}
+              AND pid BETWEEN {batch_start} AND {batch_end}
           )
-          SELECT pid, path_str, path_arr, path_arr_raw, path_len, n_peers, (rn=1) AS is_best
-          FROM p WHERE rn <= {PATH_CAP} ORDER BY pid
-        ) TO '{pq}/paths{suffix}' (FORMAT parquet, FILE_SIZE_BYTES '{FILE_SIZE}', OVERWRITE_OR_IGNORE);
-    """)
+
+          SELECT
+            pid,
+            path_str,
+            path_arr,
+            path_arr_raw,
+            path_len,
+            n_peers,
+            (rn=1) AS is_best
+
+          FROM p
+          WHERE rn <= {PATH_CAP}
+          ORDER BY pid
+
+        ) TO '{paths_dir}/data_{batch_no}.parquet'
+        (
+          FORMAT parquet,
+          OVERWRITE_OR_IGNORE
+        );
+        """)
+
+    con.execute(
+        f"PRAGMA threads={os.environ.get('IPC_DUCKDB_THREADS', '4')};"
+    )
 
     # pp{suffix}: paths_blob 每条记录编码为 "@n_peers@ path"。权重与路径放在同一记录，既不会因两个
     # 无序聚合错位，也避免 group 内 ORDER BY 在百万前缀规模吃光内存。前端汇总所有匹配记录的权重，
     # 得 matched_peers / observed_peers；不再误拿某一条完整短路径当作「全球最优」。
+# pp{suffix}: paths_blob 按 pid 分批聚合，避免 114 万 prefix 一次 GROUP BY 占满内存。
+#
+# paths 已经按 pid 分批写成：
+#   paths/data_N.parquet
+#
+# 每批 10000 prefix，先生成临时 parquet，再统一读取。
+    pp_dir = pq / f"pp{suffix}"
+    pp_dir.mkdir(parents=True, exist_ok=True)
+
     con.execute(f"DROP TABLE IF EXISTS pp{suffix};")
+
+    pp_batch_size = 10000
+
+    n_prefix_family = con.execute(
+    "SELECT count(*) FROM prefix WHERE family=?",
+    [family]
+    ).fetchone()[0]
+
+    util.log(
+    f"  pp v{family}: {n_prefix_family:,} prefix, "
+    f"每批 {pp_batch_size:,} prefix"
+    )
+
+    pid_min, pid_max = con.execute(
+        "SELECT min(pid), max(pid) FROM prefix WHERE family=?",
+        [family]
+    ).fetchone()
+
+    for batch_start in range(int(pid_min), int(pid_max) + 1, pp_batch_size):
+        batch_end = min(
+            batch_start + pp_batch_size - 1,
+            int(pid_max)
+        )
+
+        batch_no = (batch_start - 1) // pp_batch_size
+
+        util.log(
+            f"    pp v{family}: batch {batch_no}: "
+            f"pid {batch_start:,}-{batch_end:,}"
+        )
+
+        con.execute(f"""
+        COPY (
+            SELECT
+                pid,
+                string_agg(
+                    '@' || n_peers::VARCHAR || '@' || path_str,
+                    '|'
+                ) AS paths_blob,
+                sum(n_peers)::BIGINT AS observed_peers,
+                any_value(path_str) FILTER (WHERE is_best) AS best_path
+            FROM read_parquet(
+                '{pq}/paths{suffix}/**/*.parquet'
+            )
+            WHERE pid BETWEEN {batch_start} AND {batch_end}
+            GROUP BY pid
+        )
+        TO '{pp_dir}/data_{batch_no}.parquet'
+        (
+            FORMAT parquet,
+            OVERWRITE_OR_IGNORE
+        );
+        """)
+        con.execute(
+            f"PRAGMA threads={os.environ.get('IPC_DUCKDB_THREADS', '4')};"
+        )
+
+    # 统一读取所有 pp 分片。
+    # 后续 pathsearch / byorigin 仍然直接读取 pp{suffix}。
     con.execute(f"""
         CREATE TABLE pp{suffix} AS
-        SELECT pid,
-               string_agg('@' || n_peers::VARCHAR || '@' || path_str, '|') AS paths_blob,
-               sum(n_peers)::BIGINT AS observed_peers,
-               any_value(path_str) FILTER (WHERE is_best) AS best_path
-        FROM read_parquet('{pq}/paths{suffix}/*.parquet') GROUP BY pid;
+        SELECT *
+        FROM read_parquet('{pp_dir}/**/*.parquet');
     """)
 
-    # geo working-set(carve 切段 + 逐国家 parquet): 仅 geo profile。dn42(geo_on=False)整段跳过, 无 geo 目录。
+    # geo working-set(carve 切段 + 逐国家 parquet): 仅 geo profile。
+    # dn42(geo_on=False) 整段跳过，无 geo 目录。
     if geo_on:
-        ccs, n_segs = _carve_geo_dirs(con, cfg, pq, family, suffix, geodir)
+        ccs, n_segs = _carve_geo_dirs(
+            con, cfg, pq, family, suffix, geodir
+        )
     else:
         ccs, n_segs = [], 0
-
     # pathsearch{suffix}: 全表一行/(前缀,origin), 按 origin_asn 排序(单线程顺序写 -> 每文件连续 origin 区间)。
     # MOAS 关键: 多源前缀按**每个 origin** 各出一行(o_asn), 这样按任一 origin 搜 AS / 看「该 AS 通告的前缀」
     # 都能命中它(以前只留 arg_max 代表 origin -> 次要 origin 搜不到)。is_primary 标记代表 origin 那行,
@@ -398,51 +632,143 @@ TIER1 = [174, 701, 702, 1239, 1299, 2828, 2914, 3257, 3320, 3356, 3491, 5511, 64
 
 
 def _build_asn_neigh(con, pq: Path) -> bool:
-    """从已写出的 paths{,_v6} parquet 算全局 AS 邻接计数 -> asn_neigh/(按 asn 排序 + 数值区间索引)。
-    每条 (asn,neighbor)：d=强下游证据(neighbor 在 origin 侧 且 X 的收集器侧已过 Tier-1) / u=强上游 / w=弱上 / wd=弱下。
-    **只算计数(事实)**；up/peer/down 分类不在此做、留前端 groupRelations。无 paths 则返回 False(has_asn_neigh=False)。"""
-    import glob
-    files = glob.glob(str(pq / "paths" / "*.parquet")) + glob.glob(str(pq / "paths_v6" / "*.parquet"))
+    """从 paths/paths_v6 的 Parquet 分批计算 ASN 邻接事实。
+
+    关键点：不能把全部 paths parquet 一次 read_parquet 后再展开邻接。
+    当前数据约 9500 万条去重路径，一次性展开会产生数亿行中间结果，
+    DuckDB 很容易吃掉 7GB+ 内存并被 Linux OOM killer(SIGKILL)杀掉。
+
+    这里改成「逐文件聚合 -> 小结果表 -> 最终再聚合」：
+    每个 paths parquet 独立计算 (asn,neighbor) 计数，只把聚合后的结果
+    写入 DuckDB 表；最后再合并成约几十万条邻接事实。这样峰值内存主要
+    由单个 parquet 文件决定，而不是由全部 1.8GB 数据决定。
+    """
+    files = [str(f) for f in sorted((pq / "paths").rglob("*.parquet"))]
+    files += [str(f) for f in sorted((pq / "paths_v6").rglob("*.parquet"))]
     if not files:
+        util.log("  asn_neigh: 未找到 paths parquet，跳过预计算", err=True)
         return False
-    src = "read_parquet([" + ",".join("'" + f.replace("\\", "/") + "'" for f in files) + "])"
-    ft1 = "least(" + ",".join(f"coalesce(list_position(a,{x}),2000000000)" for x in TIER1) + ")"
-    util.log("  asn_neigh: 预计算 AS 邻接计数(d/u/w/wd)...")
-    con.execute("DROP TABLE IF EXISTS asn_neigh;")
-    con.execute(f"""
-        CREATE TABLE asn_neigh AS
-        WITH base AS (
-            SELECT pid, path_arr AS a, len(path_arr) AS L, {ft1} AS ft1
-            FROM {src} WHERE path_arr IS NOT NULL AND len(path_arr) >= 2
-        ),
-        adj AS (   -- 每条路径展开成相邻 AS 对; weak = X 收集器侧之前无 Tier-1(方向证据不可靠)。带 pid/L 供取代表样本。
-            SELECT pid, L, list_extract(a, j) AS asn, list_extract(a, j + 1) AS nb, (ft1 >= j) AS weak, FALSE AS isleft
-            FROM base, range(1, L) g(j) WHERE list_extract(a, j) <> list_extract(a, j + 1)
-            UNION ALL
-            SELECT pid, L, list_extract(a, j) AS asn, list_extract(a, j - 1) AS nb, (ft1 >= j) AS weak, TRUE AS isleft
-            FROM base, range(2, L + 1) g(j) WHERE list_extract(a, j) <> list_extract(a, j - 1)
-        ),
-        agg AS (
-            SELECT asn, nb AS neighbor,
-                   count(*) FILTER (WHERE NOT isleft AND NOT weak)::INT AS d,
-                   count(*) FILTER (WHERE isleft     AND NOT weak)::INT AS u,
-                   count(*) FILTER (WHERE isleft     AND weak)::INT     AS w,
-                   count(*) FILTER (WHERE NOT isleft AND weak)::INT     AS wd,
-                   arg_min(pid, L)::BIGINT AS ev_pid   -- 代表样本: 含该邻接的最短路径的 pid
-            FROM adj WHERE asn IS NOT NULL AND nb IS NOT NULL GROUP BY asn, nb
-        )
-        -- 顺手取该 pid 的前缀串(ev_prefix), 详情弹窗直接显示"在哪条 prefix 上观测到"; path 仍点开按 pid 懒查。
-        SELECT g.asn, g.neighbor, g.d, g.u, g.w, g.wd, g.ev_pid, p.prefix AS ev_prefix
-        FROM agg g LEFT JOIN prefix p ON p.pid = g.ev_pid;
+
+    util.log(f"  asn_neigh: 找到 {len(files)} 个 paths parquet")
+    util.log("  asn_neigh: 分文件聚合 AS 邻接计数(d/u/w/wd)...")
+
+    ft1 = "least(" + ",".join(
+        f"coalesce(list_position(a,{x}),2000000000)" for x in TIER1
+    ) + ")"
+
+    # staging 表只保存「每个源 parquet 内已经聚合」的邻接，规模远小于原始 path。
+    con.execute("DROP TABLE IF EXISTS asn_neigh_stage;")
+    con.execute("""
+        CREATE TABLE asn_neigh_stage (
+            asn BIGINT,
+            neighbor BIGINT,
+            d BIGINT,
+            u BIGINT,
+            w BIGINT,
+            wd BIGINT,
+            ev_pid BIGINT,
+            ev_len BIGINT
+        );
     """)
-    n = con.execute("SELECT count(*) FROM asn_neigh").fetchone()[0]
-    (pq / "asn_neigh").mkdir(parents=True, exist_ok=True)
+
+    old_threads = os.environ.get("IPC_DUCKDB_THREADS", "4")
     con.execute("PRAGMA threads=1;")
-    con.execute("SET preserve_insertion_order=true;")   # 按 asn 连续区段写 -> 数值区间索引可裁到 1 文件
-    con.execute(f"""COPY (SELECT asn, neighbor, d, u, w, wd, ev_pid, ev_prefix FROM asn_neigh ORDER BY asn)
-        TO '{pq}/asn_neigh' (FORMAT parquet, FILE_SIZE_BYTES '6MB', OVERWRITE_OR_IGNORE);""")
     con.execute("SET preserve_insertion_order=false;")
-    con.execute(f"PRAGMA threads={os.environ.get('IPC_DUCKDB_THREADS', '4')};")
+
+    for i, f in enumerate(files, 1):
+        # 某些旧导出曾把 *.parquet 做成目录并在里面放 data_0.parquet。
+        # rglob() 会找到真正的文件；这里直接把文件作为输入，避免再次把
+        # 目录名当成 parquet 文件传给 DuckDB。
+        src = "'" + f.replace("\\", "/").replace("'", "''") + "'"
+        util.log(f"  asn_neigh: 聚合 {i}/{len(files)} {Path(f).name}")
+        con.execute(f"""
+            INSERT INTO asn_neigh_stage
+            WITH base AS (
+                SELECT pid,
+                       path_arr AS a,
+                       len(path_arr) AS L,
+                       {ft1} AS ft1
+                FROM read_parquet({src})
+                WHERE path_arr IS NOT NULL AND len(path_arr) >= 2
+            ),
+            adj AS (
+                SELECT pid, L,
+                       list_extract(a, j) AS asn,
+                       list_extract(a, j + 1) AS nb,
+                       (ft1 >= j) AS weak,
+                       FALSE AS isleft
+                FROM base, range(1, L) g(j)
+                WHERE list_extract(a, j) <> list_extract(a, j + 1)
+
+                UNION ALL
+
+                SELECT pid, L,
+                       list_extract(a, j) AS asn,
+                       list_extract(a, j - 1) AS nb,
+                       (ft1 >= j) AS weak,
+                       TRUE AS isleft
+                FROM base, range(2, L + 1) g(j)
+                WHERE list_extract(a, j) <> list_extract(a, j - 1)
+            )
+            SELECT asn,
+                   nb AS neighbor,
+                   count(*) FILTER (WHERE NOT isleft AND NOT weak) AS d,
+                   count(*) FILTER (WHERE isleft     AND NOT weak) AS u,
+                   count(*) FILTER (WHERE isleft     AND weak)     AS w,
+                   count(*) FILTER (WHERE NOT isleft AND weak)     AS wd,
+                   arg_min(pid, L) AS ev_pid,
+                   min(L) AS ev_len
+            FROM adj
+            WHERE asn IS NOT NULL AND nb IS NOT NULL
+            GROUP BY asn, nb;
+        """)
+
+    # 最终只需要聚合 stage（通常只有百万级以内的记录），内存压力很小。
+    con.execute("DROP TABLE IF EXISTS asn_neigh;")
+    con.execute("""
+        CREATE TABLE asn_neigh AS
+        WITH agg AS (
+            SELECT asn, neighbor,
+                   SUM(d)::BIGINT AS d,
+                   SUM(u)::BIGINT AS u,
+                   SUM(w)::BIGINT AS w,
+                   SUM(wd)::BIGINT AS wd,
+                   arg_min(ev_pid, ev_len)::BIGINT AS ev_pid
+            FROM asn_neigh_stage
+            GROUP BY asn, neighbor
+        )
+        SELECT g.asn, g.neighbor, g.d, g.u, g.w, g.wd,
+               g.ev_pid,
+               p.prefix AS ev_prefix
+        FROM agg g
+        LEFT JOIN prefix p ON p.pid = g.ev_pid;
+    """)
+
+    n = con.execute("SELECT count(*) FROM asn_neigh").fetchone()[0]
+    outdir = pq / "asn_neigh"
+    outdir.mkdir(parents=True, exist_ok=True)
+    out = outdir / "data.parquet"
+    tmp = outdir / "data.parquet.tmp"
+
+    # 单文件按 ASN 排序，前端再用 asn 区间索引定位；写文件时保持单线程，
+    # 避免在导出尾声再次制造高峰内存。
+    con.execute("PRAGMA threads=1;")
+    con.execute("SET preserve_insertion_order=true;")
+    con.execute(f"""
+        COPY (
+            SELECT asn, neighbor, d, u, w, wd, ev_pid, ev_prefix
+            FROM asn_neigh
+            ORDER BY asn, neighbor
+        ) TO '{str(tmp).replace(chr(92), '/')}'
+        (FORMAT parquet, OVERWRITE_OR_IGNORE);
+    """)
+    if not tmp.exists() or tmp.stat().st_size < 12:
+        raise RuntimeError("asn_neigh parquet 写出失败或文件过小")
+    os.replace(tmp, out)
+
+    con.execute("SET preserve_insertion_order=false;")
+    con.execute(f"PRAGMA threads={old_threads};")
+    con.execute("DROP TABLE IF EXISTS asn_neigh_stage;")
     con.execute("DROP TABLE IF EXISTS asn_neigh;")
     util.log(f"  asn_neigh: {util.human(n)} 条 (asn,neighbor) 邻接")
     return True
@@ -453,14 +779,26 @@ def _build_asn_neigh(con, pq: Path) -> bool:
 # ----------------------------------------------------------------------------
 def export(cfg: dict, con, out_dir: str = "dist") -> dict:
     """从 DuckDB 工作库(con)导出 Parquet 数据集(v4 + v6)。"""
-    out = Path(out_dir)
+    # 原 dist 必须保持可用，直到整个导出成功。
+    # 之前直接 shutil.rmtree(dist/data/parquet) 后在 asn_neigh 阶段被 OOM(SIGKILL)，
+    # 会留下「半套 parquet + 旧 meta.json」的混合状态，前端随后就会出现
+    # No magic bytes / 读错路径等连锁错误。
+    final_out = Path(out_dir)
+    out = final_out.parent / (final_out.name + ".exporting")
+    if out.exists():
+        shutil.rmtree(out)
     data = out / "data"
     pq = data / "parquet"
-    if pq.exists():
-        shutil.rmtree(pq)
     pq.mkdir(parents=True, exist_ok=True)
 
-    n_files = copy_web(out_dir)
+    # 大规模 v4/v6 导出时 DuckDB 会产生临时排序文件。
+    # 默认写入 ipcollect.duckdb.tmp 容易撑爆系统盘，固定使用独立目录。
+    # 注意：DuckDB 连接在进入 export() 前可能已经执行过 SQL。
+    # SET temp_directory 必须在首条 SQL 前执行，否则会报：
+    # Cannot switch temporary directory after the current one has been used
+    # 因此这里不再切换 temp_directory，由启动入口统一配置。
+
+    n_files = copy_web(str(out))
 
     geo_on = profile.features(cfg)["geo"]   # peeras=True(现状); dn42=False(无地理: pgeo 不连 geo, 无国家 SSG)
 
@@ -625,7 +963,7 @@ def export(cfg: dict, con, out_dir: str = "dist") -> dict:
     for f in families:
         suf = fam_results[f]["suffix"]
         for r in con.execute(
-                f"SELECT DISTINCT unnest(path_arr) a FROM read_parquet('{pq}/paths{suf}/*.parquet')").fetchall():
+                f"SELECT DISTINCT unnest(path_arr) a FROM read_parquet('{pq}/paths{suf}/**/*.parquet')").fetchall():
             if r[0] is not None:
                 seen.add(int(r[0]))
     for r in con.execute("SELECT DISTINCT origin_asn FROM prefix WHERE origin_asn IS NOT NULL").fetchall():
@@ -645,6 +983,13 @@ def export(cfg: dict, con, out_dir: str = "dist") -> dict:
         asnorg: dict = {}
     else:
         autnums = _autnums(cfg.get("autnums_url") or "https://thyme.apnic.net/current/data-used-autnums")
+        # thyme 的 ASN 名称表是 BGP 可见 ASN 快照，不是权威 WHOIS；
+        # 某些已分配 ASN（例如 AS137542）可能被错误标为 UNASSIGNED。
+        # 用 APNIC 权威 aut-num dump 补齐缺失项，避免把真实注册名继续输出成 UNASSIGNED。
+        rir_autnums = _apnic_autnums()
+        for a, name in rir_autnums.items():
+            if a in seen and a not in autnums:
+                autnums[a] = name
         asnames = {a: autnums[a] for a in seen if a in autnums}
         for e in (cfg.get("asn_registry") or []):
             if str(e.get("asn", "")).isdigit() and e.get("name"):
@@ -876,10 +1221,11 @@ def export(cfg: dict, con, out_dir: str = "dist") -> dict:
         # dn42: 按 person 导航(取代国家/地区)。persons=[{id,name,asns,n_prefix}]; asn_person={asn:pid}。peeras 为空。
         "persons": persons_meta,
         "asn_person": asn_person_meta,
-        # asn 名称: dn42 用 registry as-name(seen 集); peeras 用 config 注册表(高亮集, 大表在 asnames.json)。
-        "asn_names": ({str(a): n for a, n in asnames.items()} if profile.site(cfg) == "dn42"
-                      else {str(a): v["name"] for a, v in bgp.ASN_REGISTRY.items()}),
-        "asn_names_en": {str(a): v["name_en"] for a, v in bgp.ASN_REGISTRY.items() if v.get("name_en")},
+        # ASN 名称统一使用本次导出的完整 asnames 映射。
+        # peeras 的 asnames.json 已包含 APNIC autnums + config 注册表中的名称；
+        # meta.json 也保留同一份映射，避免本地/离线前端只读取 meta.json 时出现 UNASSIGNED。
+        "asn_names": {str(a): n for a, n in asnames.items()},
+        "asn_names_en": {str(a): n for a, n in asn_name_en.items() if n},
         "asn_ops": {str(a): v["op"] for a, v in bgp.ASN_REGISTRY.items() if v.get("op")},
     }
     data.mkdir(parents=True, exist_ok=True)
@@ -1043,7 +1389,13 @@ def export(cfg: dict, con, out_dir: str = "dist") -> dict:
 
     total_bytes = sum(p.stat().st_size for p in pq.rglob("*.parquet"))
     n_pqfiles = sum(1 for _ in pq.rglob("*.parquet"))
-    return {"out": str(out), "parquet_files": n_pqfiles, "parquet_bytes": total_bytes,
+
+    # 所有 parquet / meta / SEO / SSG 都已经完整写入 exporting 目录后，
+    # 才一次性发布。这样即使中途被 SIGKILL，旧 dist 仍然完整可查询。
+    if final_out.exists():
+        shutil.rmtree(final_out)
+    out.rename(final_out)
+    return {"out": str(final_out), "parquet_files": n_pqfiles, "parquet_bytes": total_bytes,
             "prefixes": n_prefix_total, "paths": n_paths_total, "segments": n_segs_total,
             "countries": len(countries), "ssg_pages": n_ssg,
             "v4": fam_results.get(4, {}).get("n_prefix", 0),

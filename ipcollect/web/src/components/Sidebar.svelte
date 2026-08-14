@@ -21,13 +21,14 @@
 {#if S.side}<div class="scrim" onclick={() => (S.side = false)} role="presentation"></div>{/if}
 <aside class="side" class:open={S.side}>
   <div class="brand">
-    <button class="logo" class:img={S.theme === 'ba'} onclick={() => { S.side = false; goHome() }} title={t('home')} aria-label={t('home')}>
-      {#if S.theme === 'ba'}
-        <img class="logo-img" src={logoBa} alt="{brand.main}{brand.hi}" />
-      {:else}
-        {brand.main}<span class="hi">{brand.hi}</span>
-      {/if}
-    </button>
+<button
+  class="logo"
+  onclick={() => { S.side = false; goHome() }}
+  title={t('home')}
+  aria-label={t('home')}
+>
+    {brand.main}<span class="hi">{brand.hi}</span>
+</button>
     <button class="sideclose" onclick={() => (S.side = false)} title={t('menu')} aria-label={t('menu')}>
       <Fa icon={iClose} />
     </button>

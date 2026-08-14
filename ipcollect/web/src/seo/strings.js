@@ -4,7 +4,7 @@
 // **铁律:本文件及同目录组件零依赖 app 内部**(不 import store/db/i18n,不碰浏览器 API),
 // 仅纯函数 + 字面量 → SSR 安全、单向依赖、SSR 整层可被抠掉而不影响 SPA 构建。
 
-export const BRANDS = { peeras: 'PEER.AS', dn42: 'DN42.PEER.AS' }
+export const BRANDS = { peeras: 'TPLINKS', dn42: 'DN42.PEER.AS' }
 
 export function pickLang(lang) { return lang === 'en' ? 'en' : 'zh' }
 

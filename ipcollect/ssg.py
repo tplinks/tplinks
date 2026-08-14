@@ -136,3 +136,239 @@ def generate(out, meta: dict, seo_asns=None, seo_assets=None, seo_networks=None,
     util.log(f"  SSG: sitemap {n_urls} URL（{len(shards)} 分片）+ robots.txt"
              f"（ASN {len(asn_paths)} · AS-SET {len(asset_paths)} · networks {len(net_paths)} · ixps {len(ixp_paths)} · 入口 {len(entry_paths)}）")
     return n_urls
+
+# -----------------------------------------------------------------------------
+# Local static rendering for /networks and /ixps
+# -----------------------------------------------------------------------------
+# The hosted site renders these two directory trees in the Cloudflare Worker.
+# Local `ipc serve` is intentionally only a static server, so we materialize
+# equivalent HTML into dist/ during export.  This keeps local preview behavior
+# close to peer.as without requiring Cloudflare/Workers.
+
+_NET_CSS = '''*{box-sizing:border-box}body{margin:0;background:#0a0e15;color:#dde6f0;font-family:system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;line-height:1.55}a{color:#5b9dff;text-decoration:none}a:hover{text-decoration:underline}.wrap{max-width:1100px;margin:0 auto;padding:28px 20px 64px}header.bar{display:flex;align-items:baseline;gap:14px;margin-bottom:8px}header.bar .brand{font-size:1.5rem;font-weight:700;color:#dde6f0}.brand .hi{color:#5b9dff}.crumb{font-size:.85rem;color:#8f9eb2;margin:6px 0 18px}.crumb a{color:#8f9eb2}h1{font-size:1.5rem;margin:.2em 0}.lede{color:#8f9eb2;margin:.2em 0 1.4em}.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px}.grid a{display:flex;justify-content:space-between;gap:10px;background:#121826;border:1px solid #1e2638;border-radius:10px;padding:11px 14px;color:#dde6f0}.grid a:hover{border-color:#5b9dff;text-decoration:none}.grid .n{color:#8f9eb2;font-size:.85rem;white-space:nowrap}ul.asns{list-style:none;padding:0;margin:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:4px 18px}ul.asns li{padding:5px 0;border-bottom:1px solid #141b2a;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}ul.asns .nm{color:#cdd8e6}ul.asns .pf{color:#8f9eb2;font-size:.8rem}.pager{display:flex;flex-wrap:wrap;gap:8px;margin:22px 0;align-items:center}.pager a,.pager span{padding:6px 11px;border:1px solid #1e2638;border-radius:8px;font-size:.9rem}.pager .cur{background:#1a2336;border-color:#5b9dff;color:#dde6f0}.pager .dis{opacity:.4}footer{margin-top:34px;color:#8f9eb2;font-size:.85rem}'''
+
+
+def _net_doc(lang: str, title: str, desc: str, canonical: str, body: str) -> str:
+    hl = 'zh-CN' if lang == 'zh' else 'en'
+    sep = '&' if '?' in canonical else '?'
+    return (
+        '<!doctype html><html lang="' + hl + '"><head><meta charset="utf-8"/>'
+        '<meta name="viewport" content="width=device-width,initial-scale=1"/>'
+        f'<title>{_esc(title)}</title><meta name="description" content="{_esc(desc)}"/>'
+        '<meta name="robots" content="index,follow"/>'
+        f'<link rel="canonical" href="{_esc(canonical)}"/>'
+        f'<link rel="alternate" hreflang="zh" href="{_esc(canonical + sep + "lang=zh")}"/>'
+        f'<link rel="alternate" hreflang="en" href="{_esc(canonical + sep + "lang=en")}"/>'
+        f'<link rel="alternate" hreflang="x-default" href="{_esc(canonical)}"/>'
+        f'<meta property="og:title" content="{_esc(title)}"/>'
+        f'<meta property="og:description" content="{_esc(desc)}"/>'
+        f'<meta property="og:url" content="{_esc(canonical)}"/>'
+        f'<style>{_NET_CSS}</style></head><body><div class="wrap">{body}'
+        f'<footer><a href="/{"?lang=en" if lang == "en" else ""}">← '
+        f'{"Back to TPLINKS" if lang == "en" else "回到 TPLINKS 首页"}</a></footer>'
+        '</div></body></html>'
+    )
+
+
+def _lang_q(lang: str) -> str:
+    return '?lang=en' if lang == 'en' else ''
+
+
+def _load_json(path: Path, default):
+    try:
+        import json
+        return json.loads(path.read_text(encoding='utf-8'))
+    except Exception:
+        return default
+
+
+def _render_network_pages(out: Path, site: str) -> int:
+    """Materialize /networks and /networks/<cc>[/<page>] from data/seo JSON."""
+    import math
+    seo = out / 'data' / 'seo'
+    net = _load_json(seo / 'networks.json', {})
+    if not net or not net.get('countries'):
+        return 0
+    names = _load_json(seo / 'asn.json', {})
+    meta = _load_json(out / 'data' / 'meta.json', {})
+    asn_names = meta.get('asn_names') or _load_json(out / 'data' / 'asnames.json', {})
+    countries = net.get('countries') or []
+    by_cc = net.get('asns') or {}
+    made = 0
+
+    items = []
+    for c in countries:
+        cc = str(c.get('cc') or '').upper()
+        if not cc:
+            continue
+        name = c.get('zh') or cc
+        items.append(f'<a href="/networks/{cc}"><span>{_esc(name)} <span class="n">({cc})</span></span><span class="n">{int(c.get("n") or 0):,} ASN</span></a>')
+    body = (
+        '<header class="bar"><a class="brand" href="/">TPLINKS<span class="hi">.COM</span></a></header>'
+        '<div class="crumb">首页 / 网络目录</div>'
+        '<h1>按国家和地区浏览自治系统(ASN)</h1>'
+        f'<p class="lede">{len(countries)} 个国家和地区</p>'
+        f'<div class="grid">{"".join(items)}</div>'
+    )
+    (out / 'networks').mkdir(parents=True, exist_ok=True)
+    (out / 'networks' / 'index.html').write_text(
+        _net_doc('zh', f'按国家和地区浏览自治系统(ASN) · TPLINKS.COM',
+                 f'按国家和地区浏览全球自治系统(ASN):各国家和地区注册的网络、通告前缀与邻居。TPLINKS.COM BGP/IP/ASN 情报目录。',
+                 f'{site}/networks', body), encoding='utf-8')
+    made += 1
+
+    for c in countries:
+        cc = str(c.get('cc') or '').upper()
+        all_asns = by_cc.get(cc) or []
+        if not cc or not all_asns:
+            continue
+        pages = max(1, math.ceil(len(all_asns) / NET_PER_PAGE))
+        cname = c.get('zh') or cc
+        for page in range(1, pages + 1):
+            chunk = all_asns[(page - 1) * NET_PER_PAGE: page * NET_PER_PAGE]
+            li = []
+            for a in chunk:
+                akey = str(a)
+                vals = names.get(akey) or [0, 0, 0]
+                nm = asn_names.get(akey, '') if isinstance(asn_names, dict) else ''
+                prefix_count = int(vals[0] or 0) + int(vals[1] or 0) if isinstance(vals, list) else 0
+                li.append(f'<li><a href="/{int(a)}">AS{int(a)}</a> <span class="nm">{_esc(nm)}</span> <span class="pf">{prefix_count:,} 前缀</span></li>')
+            p_suffix = f' · 第 {page}/{pages} 页' if pages > 1 else ''
+            base = f'/networks/{cc}'
+            pager = ''
+            if pages > 1:
+                parts = []
+                def purl(p): return base + (f'/{p}' if p > 1 else '')
+                parts.append(f'<a href="{purl(page-1)}">上一页</a>' if page > 1 else '<span class="dis">上一页</span>')
+                lo, hi = max(1, page-2), min(pages, page+2)
+                if lo > 1:
+                    parts += [f'<a href="{purl(1)}">1</a>', '<span class="dis">…</span>' if lo > 2 else '']
+                for p in range(lo, hi+1):
+                    parts.append(f'<span class="cur">{p}</span>' if p == page else f'<a href="{purl(p)}">{p}</a>')
+                if hi < pages:
+                    parts += ['<span class="dis">…</span>' if hi < pages-1 else '', f'<a href="{purl(pages)}">{pages}</a>']
+                parts.append(f'<a href="{purl(page+1)}">下一页</a>' if page < pages else '<span class="dis">下一页</span>')
+                pager = '<div class="pager">' + ''.join(x for x in parts if x) + '</div>'
+            body = (
+                '<header class="bar"><a class="brand" href="/">TPLINKS<span class="hi">.COM</span></a></header>'
+                f'<div class="crumb"><a href="/">首页</a> / <a href="/networks">网络目录</a> / {_esc(cname)}</div>'
+                f'<h1>{_esc(cname)} 的自治系统</h1><p class="lede">{len(all_asns):,} ASN{p_suffix}</p>'
+                f'<ul class="asns">{"".join(li)}</ul>{pager}'
+            )
+            target = out / 'networks' / cc
+            if page > 1:
+                target = target / str(page)
+            target.mkdir(parents=True, exist_ok=True)
+            (target / 'index.html').write_text(
+                _net_doc('zh', f'{cname} 的自治系统(ASN){p_suffix} · TPLINKS.COM',
+                         f'{cname}({cc})注册的 {len(all_asns):,} 个自治系统(ASN)及其通告前缀。TPLINKS.COM BGP/IP/ASN 目录。',
+                         f'{site}{base}{f"/{page}" if page > 1 else ""}', body), encoding='utf-8')
+            made += 1
+    return made
+
+
+def _render_ixp_pages(out: Path, site: str) -> int:
+    """Materialize /ixps and /ixps/<cc>[/<page>] from data/seo JSON."""
+    import math
+    seo = out / 'data' / 'seo'
+    ix = _load_json(seo / 'ixps.json', {})
+    if not ix or not ix.get('countries'):
+        return 0
+    countries = ix.get('countries') or []
+    by_cc = ix.get('ixps') or {}
+    made = 0
+    items = []
+    for c in countries:
+        cc = str(c.get('cc') or '').upper()
+        if not cc:
+            continue
+        name = c.get('zh') or cc
+        items.append(f'<a href="/ixps/{cc}"><span>{_esc(name)} <span class="n">({cc})</span></span><span class="n">{int(c.get("n") or 0):,} IX</span></a>')
+    body = (
+        '<header class="bar"><a class="brand" href="/">TPLINKS<span class="hi">.COM</span></a></header>'
+        '<div class="crumb">首页 / IX 目录</div>'
+        '<h1>按国家和地区浏览互联网交换中心(IXP)</h1>'
+        f'<p class="lede">{len(countries)} 个国家和地区</p>'
+        f'<div class="grid">{"".join(items)}</div>'
+    )
+    (out / 'ixps').mkdir(parents=True, exist_ok=True)
+    (out / 'ixps' / 'index.html').write_text(
+        _net_doc('zh', '按国家和地区浏览互联网交换中心(IXP) · TPLINKS.COM',
+                 '按国家和地区浏览全球互联网交换中心(IXP):各地的对等交换点、成员网络与交换网段。TPLINKS.COM BGP/IP/ASN 情报目录。',
+                 f'{site}/ixps', body), encoding='utf-8')
+    made += 1
+
+    for c in countries:
+        cc = str(c.get('cc') or '').upper()
+        all_ix = by_cc.get(cc) or []
+        if not cc or not all_ix:
+            continue
+        pages = max(1, math.ceil(len(all_ix) / IX_PER_PAGE))
+        cname = c.get('zh') or cc
+        for page in range(1, pages + 1):
+            chunk = all_ix[(page - 1) * IX_PER_PAGE: page * IX_PER_PAGE]
+            li = []
+            for row in chunk:
+                try:
+                    ix_id, nm, city, nets = row
+                except (TypeError, ValueError):
+                    continue
+                loc = f'<span class="nm">{_esc(city)}</span>' if city else ''
+                pf = f'<span class="pf">{int(nets or 0):,} 成员</span>'
+                li.append(f'<li><a href="/ixp/{int(ix_id)}">{_esc(nm)}</a> {loc} {pf}</li>')
+            p_suffix = f' · 第 {page}/{pages} 页' if pages > 1 else ''
+            base = f'/ixps/{cc}'
+            pager = ''
+            if pages > 1:
+                parts = []
+                def purl(p): return base + (f'/{p}' if p > 1 else '')
+                parts.append(f'<a href="{purl(page-1)}">上一页</a>' if page > 1 else '<span class="dis">上一页</span>')
+                lo, hi = max(1, page-2), min(pages, page+2)
+                if lo > 1:
+                    parts += [f'<a href="{purl(1)}">1</a>', '<span class="dis">…</span>' if lo > 2 else '']
+                for p in range(lo, hi+1):
+                    parts.append(f'<span class="cur">{p}</span>' if p == page else f'<a href="{purl(p)}">{p}</a>')
+                if hi < pages:
+                    parts += ['<span class="dis">…</span>' if hi < pages-1 else '', f'<a href="{purl(pages)}">{pages}</a>']
+                parts.append(f'<a href="{purl(page+1)}">下一页</a>' if page < pages else '<span class="dis">下一页</span>')
+                pager = '<div class="pager">' + ''.join(x for x in parts if x) + '</div>'
+            body = (
+                '<header class="bar"><a class="brand" href="/">TPLINKS<span class="hi">.COM</span></a></header>'
+                f'<div class="crumb"><a href="/">首页</a> / <a href="/ixps">IX 目录</a> / {_esc(cname)}</div>'
+                f'<h1>{_esc(cname)} 的互联网交换中心</h1><p class="lede">{len(all_ix):,} IXP{p_suffix}</p>'
+                f'<ul class="asns">{"".join(li)}</ul>{pager}'
+            )
+            target = out / 'ixps' / cc
+            if page > 1:
+                target = target / str(page)
+            target.mkdir(parents=True, exist_ok=True)
+            (target / 'index.html').write_text(
+                _net_doc('zh', f'{cname} 的互联网交换中心(IXP){p_suffix} · TPLINKS.COM',
+                         f'{cname}({cc})的 {len(all_ix):,} 个互联网交换中心(IXP)及其成员网络。TPLINKS.COM BGP/IP/ASN 目录。',
+                         f'{site}{base}{f"/{page}" if page > 1 else ""}', body), encoding='utf-8')
+            made += 1
+    return made
+
+
+def _render_local_directories(out: Path, meta: dict) -> int:
+    """Generate local static directory pages so `ipc serve` matches hosted /ixps and /networks."""
+    site = (meta.get('site_base') or DEFAULT_SITE).rstrip('/')
+    total = 0
+    total += _render_network_pages(out, site)
+    total += _render_ixp_pages(out, site)
+    if total:
+        util.log(f'  本地目录 SSG: 生成 {total} 个 /networks + /ixps HTML 页面')
+    return total
+
+
+# Wrap the original generate() so the existing sitemap behavior remains unchanged,
+# while local static directory pages are added to the same atomic export tree.
+_generate_sitemaps = generate
+
+def generate(out, meta: dict, seo_asns=None, seo_assets=None, seo_networks=None, seo_ixps=None) -> int:
+    n = _generate_sitemaps(out, meta, seo_asns, seo_assets, seo_networks, seo_ixps)
+    try:
+        _render_local_directories(Path(out), meta)
+    except Exception as e:  # local directory rendering must never break export
+        util.log(f'  ! 本地 /ixps /networks 页面生成失败，继续使用原 SSG: {e}', err=True)
+    return n

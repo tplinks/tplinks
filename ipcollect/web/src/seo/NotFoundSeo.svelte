@@ -2,7 +2,7 @@
   // 404 落地页正文(边缘 SSR / 给爬虫与无 JS 访客)。纯展示, 零 app 依赖。
   // 与 SPA 端 components/NotFound.svelte 同一「traceroute 失败」隐喻, 措辞取自 strings.notFoundText。
   import { notFoundText } from './strings.js'
-  let { lang = 'zh', brand = 'PEER.AS', target = '' } = $props()
+  let { lang = 'zh', brand = 'TPLINKS', target = '' } = $props()
   const x = notFoundText(lang, { brand, target })
   const host = String(brand).toLowerCase()   // peer.as / dn42.peer.as
 </script>

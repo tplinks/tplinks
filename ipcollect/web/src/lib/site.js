@@ -34,7 +34,7 @@ export const features = PROFILES[SITE] || PROFILES.peeras
 
 // 站点 logo / 品牌(结构性, 非 i18n)。.hi 段用 accent 高亮。
 const BRANDS = {
-  peeras: { main: 'PEER', hi: '.AS' },
+  peeras: { main: 'TPLINKS', hi: '.COM' },
   dn42: { main: 'DN42.PEER', hi: '.AS' },
 }
 export const brand = BRANDS[SITE] || BRANDS.peeras

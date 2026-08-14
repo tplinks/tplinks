@@ -28,7 +28,13 @@ FILENAME_RE = re.compile(r"peeringdb_2_dump_(\d{4})_(\d{2})_(\d{2})\.json")
 def _clean(v: Any, max_len: int = 500) -> str:
     if v is None:
         return ""
-    s = str(v).replace("\x00", "").strip()
+    s = (
+        str(v)
+        .replace("\x00", "")
+        .replace("\r", " ")
+        .replace("\n", " ")
+        .strip()
+    )
     return s[:max_len]
 
 
@@ -174,7 +180,7 @@ def export(con, cfg: dict, pq: Path) -> dict:
     util.log(f"  PeeringDB: 解析 {dump.name}")
     raw = _load(dump)
     out = pq / "peeringdb"
-    shutil.rmtree(out, ignore_errors=True)
+#   shutil.rmtree(out, ignore_errors=True)
     out.mkdir(parents=True, exist_ok=True)
 
     nets = [r for r in _data(raw, "net") if r.get("status") == "ok" and r.get("asn")]
@@ -195,8 +201,9 @@ def export(con, cfg: dict, pq: Path) -> dict:
 
     net_by_id = {_int(r.get("id")): r for r in nets}
     net_asn = {_int(r.get("id")): _int(r.get("asn")) for r in nets}
-
-    tmpdir = Path(tempfile.mkdtemp(prefix="ipc_peeringdb_"))
+    tmpdir = Path("/tmp/ipc_peeringdb_test")
+#    shutil.rmtree(tmpdir, ignore_errors=True)
+    tmpdir.mkdir(parents=True, exist_ok=True)
     try:
         # ASN network profile.
         _write_csv(tmpdir / "pdb_net.csv", [(
@@ -285,6 +292,7 @@ def export(con, cfg: dict, pq: Path) -> dict:
                 CREATE TABLE {name} AS
                 SELECT {casts}
                 FROM read_csv('{tmpdir / (name + ".csv")}', header=false, auto_detect=false,
+                    quote='"', escape='"', strict_mode=false,
                     columns={{{colspec}}});
             """)
 

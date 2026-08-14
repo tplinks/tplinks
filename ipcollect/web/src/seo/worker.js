@@ -324,7 +324,7 @@ function netDoc(lang, title, desc, canonical, bodyInner) {
     `<meta property="og:title" content="${esc(title)}"/><meta property="og:description" content="${esc(desc)}"/>` +
     `<meta property="og:url" content="${esc(canonical)}"/>` +
     `<style>${NET_CSS}</style></head><body><div class="wrap">${bodyInner}` +
-    `<footer><a href="/${lang === 'en' ? '?lang=en' : ''}">← ${lang === 'zh' ? '回到 PEER.AS 首页' : 'Back to PEER.AS'}</a></footer>` +
+    `<footer><a href="/${lang === 'en' ? '?lang=en' : ''}">← ${lang === 'zh' ? '回到 TPLINKS 首页' : 'Back to TPLINKS'}</a></footer>` +
     `</div></body></html>`
 }
 
@@ -341,7 +341,7 @@ function renderNetHub(net, lang, brand, canonical) {
     return `<a href="/networks/${c.cc}${lq(lang)}"><span>${esc(name)} <span class="n">(${c.cc})</span></span>` +
       `<span class="n">${c.n.toLocaleString()} ASN</span></a>`
   }).join('')
-  const body = `<header class="bar"><a class="brand" href="/${lq(lang)}">PEER<span class="hi">.AS</span></a></header>` +
+  const body = `<header class="bar"><a class="brand" href="/${lq(lang)}">TPLINKS<span class="hi">.COM</span></a></header>` +
     `<div class="crumb">${zh ? '首页' : 'Home'} / ${zh ? '网络目录' : 'Networks'}</div>` +
     `<h1>${zh ? '按国家和地区浏览自治系统(ASN)' : 'Autonomous Systems by country/region'}</h1>` +
     `<p class="lede">${zh ? `${(net.countries || []).length} 个国家和地区`
@@ -384,7 +384,7 @@ function renderNetCountry(net, asnNames, asnCounts, cc, page, lang, brand, canon
     ? `${cname}(${cc})注册的 ${all.length.toLocaleString()} 个自治系统(ASN)及其通告前缀。${brand} BGP/IP/ASN 目录。`
     : `${all.length.toLocaleString()} Autonomous Systems (ASN) registered in ${cname} (${cc}) and their announced prefixes. ${brand} BGP/IP/ASN directory.`
   const canonical = `https://peer.as${canonicalBase}${page > 1 ? '/' + page : ''}`
-  const body = `<header class="bar"><a class="brand" href="/${lq(lang)}">PEER<span class="hi">.AS</span></a></header>` +
+  const body = `<header class="bar"><a class="brand" href="/${lq(lang)}">TPLINKS<span class="hi">.COM</span></a></header>` +
     `<div class="crumb"><a href="/${lq(lang)}">${zh ? '首页' : 'Home'}</a> / <a href="/networks${lq(lang)}">${zh ? '网络目录' : 'Networks'}</a> / ${esc(cname)}</div>` +
     `<h1>${zh ? `${esc(cname)} 的自治系统` : `Autonomous Systems in ${esc(cname)}`}</h1>` +
     `<p class="lede">${all.length.toLocaleString()} ASN${pageSuffix}</p>` +
@@ -430,7 +430,7 @@ function renderIxHub(ixd, lang, brand, canonical) {
     return `<a href="/ixps/${c.cc}${lq(lang)}"><span>${esc(name)} <span class="n">(${c.cc})</span></span>` +
       `<span class="n">${c.n.toLocaleString()} IX</span></a>`
   }).join('')
-  const body = `<header class="bar"><a class="brand" href="/${lq(lang)}">PEER<span class="hi">.AS</span></a></header>` +
+  const body = `<header class="bar"><a class="brand" href="/${lq(lang)}">TPLINKS<span class="hi">.COM</span></a></header>` +
     `<div class="crumb">${zh ? '首页' : 'Home'} / ${zh ? 'IX 目录' : 'IX Directory'}</div>` +
     `<h1>${zh ? '按国家和地区浏览互联网交换中心(IXP)' : 'Internet Exchanges by country/region'}</h1>` +
     `<p class="lede">${zh ? `${(ixd.countries || []).length} 个国家和地区` : `${(ixd.countries || []).length} countries/regions`}</p>` +
@@ -472,7 +472,7 @@ function renderIxCountry(ixd, cc, page, lang, brand, canonicalBase) {
     ? `${cname}(${cc})的 ${all.length.toLocaleString()} 个互联网交换中心(IXP)及其成员网络。${brand} BGP/IP/ASN 目录。`
     : `${all.length.toLocaleString()} Internet Exchange Points (IXP) in ${cname} (${cc}) and their member networks. ${brand} BGP/IP/ASN directory.`
   const canonical = `https://peer.as${canonicalBase}${page > 1 ? '/' + page : ''}`
-  const body = `<header class="bar"><a class="brand" href="/${lq(lang)}">PEER<span class="hi">.AS</span></a></header>` +
+  const body = `<header class="bar"><a class="brand" href="/${lq(lang)}">TPLINKS<span class="hi">.COM</span></a></header>` +
     `<div class="crumb"><a href="/${lq(lang)}">${zh ? '首页' : 'Home'}</a> / <a href="/ixps${lq(lang)}">${zh ? 'IX 目录' : 'IX Directory'}</a> / ${esc(cname)}</div>` +
     `<h1>${zh ? `${esc(cname)} 的互联网交换中心` : `Internet Exchanges in ${esc(cname)}`}</h1>` +
     `<p class="lede">${all.length.toLocaleString()} IXP${pageSuffix}</p>` +

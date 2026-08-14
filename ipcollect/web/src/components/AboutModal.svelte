@@ -9,8 +9,8 @@
   <div class="modal" onclick={(e) => e.target === e.currentTarget && close()} role="presentation">
     <div class="modal-box">
       <button class="close" onclick={close} aria-label="close"><Fa icon={iClose} /></button>
-      <h2>PEER.AS · 关于 / About</h2>
-      <p><b>PEER.AS</b> — 全球 IPv4/IPv6 BGP 表的<b>静态、可复现</b>浏览器：每个前缀、它的 origin ASN，以及真正到达它的
+      <h2>TPLINKS · 关于 / About</h2>
+      <p><b>TPLINKS</b> — 全球 IPv4/IPv6 BGP 表的<b>静态、可复现</b>浏览器：每个前缀、它的 origin ASN，以及真正到达它的
         <b>AS_PATH</b>。全程在浏览器内运行，<b>无后端 / API / 数据库</b>，纯静态文件可自托管或镜像。
         <span class="en">A static, reproducible in-browser explorer of the global IPv4/IPv6 BGP table — every prefix, its
         origin ASNs, and the real AS_PATHs reaching it. Runs fully client-side; no backend, API or database.</span></p>
@@ -25,14 +25,9 @@
           <span class="en">Reproducible & self-hostable from a fully public source.</span></li>
       </ul>
 
-      <h3>中国优化 / China-optimized server</h3>
-      <p>中国大陆访问由 <a href="https://www.dmit.io" target="_blank" rel="noopener noreferrer"><b>DMIT</b></a> 赞助的<b>中国优化线路服务器</b>就近加速（数据与查询引擎自该节点分发），海外经 Cloudflare；特此鸣谢。
-        <span class="en">Mainland-China visitors are served from a China-optimized server kindly sponsored by
-        <a href="https://www.dmit.io" target="_blank" rel="noopener noreferrer">DMIT</a>; elsewhere via Cloudflare.</span></p>
 
       <p class="disc"><b>免责 / Disclaimer</b>：仅供研究学习用途，不为数据准确性负责。
         <span class="en">For research and educational use only; no guarantee of data accuracy.</span></p>
-      <p class="egg">✨ 试试点击 10 次首页 logo。<span class="en">Try tapping the homepage logo 10 times.</span></p>
     </div>
   </div>
 {/if}

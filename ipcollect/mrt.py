@@ -465,7 +465,12 @@ def _parse_to_csv(mrt_file: str, collector: str, family: Optional[int],
 def _download_and_parse(collector: str, url: str, dest: str,
                         family: Optional[int], limit: Optional[int]) -> tuple[str, str, int, int]:
     """子进程任务: 下载 + 解析 -> CSV。返回 (collector, csv_path, 前缀数, obs 行数)。不碰 DuckDB。"""
-    mf = download(url, dest=dest, collector=collector)
+    if url is None:
+        util.log(f"  [{collector}] 使用本地缓存: {dest}")
+        mf = dest
+    else:
+        mf = download(url, dest=dest, collector=collector)
+
     csv_path, n_prefix, n_rows = _parse_to_csv(mf, collector, family, limit)
     return collector, csv_path, n_prefix, n_rows
 
@@ -559,8 +564,14 @@ def ingest(
     else:
         for c in (only_set or collectors(cfg)):
             u = latest_bview_url(cfg, c)
+            dest = str(util.MRT_CACHE_DIR / f"{c}-{os.path.basename(u)}")
+
+            if os.path.exists(dest):
+               util.log(f"  [{c}] 使用本地缓存: {dest}")
+               tasks.append((c, None, dest))
+        else:
             util.log(f"  [{c}] 最新 RIB: {u}")
-            tasks.append((c, u, str(util.MRT_CACHE_DIR / f"{c}-{os.path.basename(u)}")))
+            tasks.append((c, u, dest))
 
     # 2) 解析(下载+解析+写 CSV)。多任务时按采集点并行(进程绕开 GIL); 子进程不碰 DuckDB, fork 安全。
     #    CSV 由父进程**串行**灌库(单 DuckDB 连接)。

@@ -12,7 +12,6 @@
   import { regionName, asnName } from '../lib/bgp.js'
   import { fetchTrace, ccLatLon } from '../lib/geo.js'
   import { iSearch, iClose, iNodes } from '../lib/icons.js'
-  import { tapLogo } from '../lib/ui.js'
   import MobileBar from './MobileBar.svelte'
   import SearchSuggest from './SearchSuggest.svelte'
   import DetailBody from './DetailBody.svelte'
@@ -97,9 +96,9 @@
       <div class="wordmark" class:in={bgShown} class:gone={S.whois.kind || S.probeExpanded} class:booting aria-hidden="true">
         <!-- 彩蛋: 连点大字标 10 次解锁 Blue Archive 主题 -->
         <div class="word" class:img={S.theme === 'ba'} style:transform={wordTransform}
-             role="button" tabindex="-1" onclick={tapLogo}
+             role="button" tabindex="-1" onclick={()=>{}}
              onkeydown={(e) => { if (e.key === 'Enter' || e.key === ' ') tapLogo() }}>
-          {#if S.theme === 'ba'}<img class="word-img" src={logoBig} alt="PEER.AS" />{:else}<span class="p">PEER.</span><span class="a">AS</span>{/if}
+		<img class="word-img" src={logoBig} alt="TPLINKS" />
         </div>
       </div>
 
@@ -187,7 +186,7 @@
      宽度 ≈ 查询框(820)的 70%; 与查询框作为一组, 由 .scroll 的 flex safe-center 纵向居中。 */
   .wordmark {
     display: flex; justify-content: center; perspective: 900px;
-    margin: 0 auto 24px; max-height: 220px; overflow: visible;
+    margin: 0 auto 48px; max-height: 260px; overflow: visible;
     opacity: 0; transition: opacity .8s ease, max-height .5s ease, margin .5s ease;
     /* 浅色默认; 暗色在下方覆盖。对比度压低一档(前景往背景靠 + 立体阴影变浅) */
     --w1: #aeb9c4; --w1e: #9aa7b3; --w2: #dab98c; --w2e: #c7a87e;
@@ -217,9 +216,8 @@
   }
   :global(:root[data-theme='dark']) .wordmark { --w1: #566f88; --w1e: #232e38; --w2: #b08f5b; --w2e: #3f3220; }
   /* BA 主题: 大字标换成蓝+粉 logo 图(仍随 .word 做视差/折叠) */
-  .wordmark .word.img { letter-spacing: 0; }
   .wordmark .word-img {
-    display: block; height: clamp(88px, 19vw, 176px); width: auto; max-width: 86vw;
+    display: block; width: min(68vw,620px);height: auto;
     filter: drop-shadow(4px 6px 10px rgba(0, 0, 0, .18));
   }
 

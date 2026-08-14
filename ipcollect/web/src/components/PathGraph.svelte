@@ -92,7 +92,7 @@
   // ── 导出 SVG / PNG ── 独立文件没有外部 CSS, 故把计算样式内联到每个元素; 并还原成 1:1 自然尺寸(去 zoom)。
   const EXPORT_PROPS = ['fill', 'stroke', 'stroke-width', 'stroke-dasharray', 'stroke-linecap', 'stroke-linejoin',
     'opacity', 'font-family', 'font-size', 'font-weight', 'text-anchor', 'dominant-baseline']
-  const exportName = () => `peeras-${(rec?.prefix || 'graph').replace(/[^\w.]+/g, '_')}`
+  const exportName = () => `tplinks-${(rec?.prefix || 'graph').replace(/[^\w.]+/g, '_')}`
   async function buildExportSvg() {
     // 先清掉 hover/选中, 确保导出的是干净全图(否则会把虚化/高亮态烤进去)
     hovered = null; selected = null

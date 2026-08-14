@@ -9,11 +9,7 @@
   import AsPath from './AsPath.svelte'
   import OriginStatus from './OriginStatus.svelte'
   import OverviewStats from './OverviewStats.svelte'
-
-  // DMIT 赞助 logo(本地 public/dmit.svg)。绝对化以适配任意部署根(同 db.js 的做法)。
-  const DMIT = new URL('./dmit.svg', document.baseURI).href
-
-  let hasPath = $derived((S.filters.path || '').trim().length > 0)
+let hasPath = $derived((S.filters.path || '').trim().length > 0)
   let weightedPath = $derived(hasPath && !!S.meta?.has_path_weights)
   let cols = $derived(4 + (hasPath ? 1 : 0)) // prefix, origin, loc, #path (+seg col always) (+match)
 
@@ -88,16 +84,6 @@
   {:else}
     <div class="empty">{t('no_results')}</div>
   {/if}
-  {#if S.edge === 'cn'}
-    <!-- 仅当正使用中国优化服务器时, 在空内容区显示浅色赞助提示 -->
-    <div class="cn-accel">
-      <span>{t('cn_accel_pre')}</span>
-      <a href="https://www.dmit.io" target="_blank" rel="noopener noreferrer" aria-label="DMIT">
-        <img src={DMIT} alt="DMIT" />
-      </a>
-      {#if t('cn_accel_post')}<span>{t('cn_accel_post')}</span>{/if}
-    </div>
-  {/if}
 {/if}
 
 <style>
@@ -141,10 +127,4 @@
   .empty { color: var(--muted); padding: 40px 6px; font-size: 13px; text-align: center; }
   /* 中国优化服务器赞助提示: 文字用与 prompt 一致的 muted 色; margin-top:auto 贴到内容区底部,
      与侧栏底部控制栏(.foot)高度对齐 */
-  .cn-accel {
-    display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 8px;
-    margin-top: auto; padding-top: 24px;margin-bottom:8px; color: var(--muted); font-size: 11.5px;
-  }
-  .cn-accel a { line-height: 0; }
-  .cn-accel img { height: 15px; display: block; }
 </style>

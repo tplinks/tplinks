@@ -78,7 +78,16 @@ export async function configure() {
   //    - 本地 serve(localhost/127.0.0.1/::1): 同源即本地 dist(自带 /data 与同源 wasm)。
   //    两者均 edge='cn' —— 让 wasm 走同源优先(见 wasmSrcs: edge!='cf' 时同源优先, 否则大 wasm 直奔 CDN)。
   const host = location.hostname
-  if (host === CN_HOST || host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '[::1]') {
+  if (
+    host === CN_HOST ||
+    host === 'localhost' ||
+    host === '127.0.0.1' ||
+    host === '::1' ||
+    host === '[::1]' ||
+    /^192\.168\./.test(host) ||
+    /^10\./.test(host) ||
+    /^172\.(1[6-9]|2\d|3[0-1])\./.test(host)
+  ) {
     DATA = SAME; edge = 'cn'
     return edge
   }
@@ -379,7 +388,7 @@ export async function q(sql) {
 }
 
 // HTTP 不支持 glob -> 用 meta.files 的显式文件清单; 每个 URL 带 ?v=<数据版本> 做缓存失效。
-export const rpList = files => `read_parquet([${(files || []).map(f => `'${DATA}/parquet/${f}${dv()}'`).join(',')}])`
+export const rpList = files => `read_parquet([${(files || []).map(f => `'${DATA}/parquet/${f}'`).join(',')}])`
 export const rp = name => rpList((S.meta?.files || {})[name])
 
 // paths 分多文件(v4 + v6); pid 全局唯一且两族不交 -> 合查两族 paths_pid 区间, 命中即只读那 1 个文件。

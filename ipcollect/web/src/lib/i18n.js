@@ -4,8 +4,8 @@ import { OVERRIDES } from './i18n.dn42.js'
 
 export const STRINGS = {
   zh: {
-    page_title: 'PEER.AS — BGP / IP / ASN 信息洞察',
-    page_desc: 'PEER.AS — 探索全球 BGP 路由：IP 前缀、ASN、AS_PATH、origin 与对端。一个开源、现代、强大的在线 BGP Looking Glass 和 IP/ASN 分析工具。',
+    page_title: 'TPLINKS — BGP / IP / ASN 信息洞察',
+    page_desc: 'TPLINKS — 探索全球 BGP 路由：IP 前缀、ASN、AS_PATH、origin 与对端。一个开源、现代、强大的在线 BGP Looking Glass 和 IP/ASN 分析工具。',
     overview: '概览', t_prefix: '前缀', t_prefix4: 'IPv4 前缀', t_prefix6: 'IPv6 前缀', t_paths: 'path 观测',
     fam_all: '全部', fam_label: '地址族(全部 / IPv4 / IPv6)',
     t_country: '国家/地区', t_gen: '生成', legend: '图例', best: '代表观测路径（完整路径中 peer 观测最多）',
@@ -19,7 +19,6 @@ export const STRINGS = {
     clear: '清空', src_home: '项目主页', feedback: '问题反馈', changelog: '更新日志', menu: '菜单', friends: '友情链接',
     about: '关于', theme: '主题',
     pick_country: '选一个<b>国家/地区</b>浏览；或输入 <b>AS_PATH</b> / <b>origin AS</b> 做<b>全表搜索</b>；或按 <b>IP</b> 子网搜索。',
-    cn_accel_pre: '正在使用中国优化服务器，由', cn_accel_post: '赞助',
     loading: '正在加载查询引擎 (DuckDB-WASM)…', loading_ext: '正在加载 parquet 扩展…', querying: '查询中…',
     searching_global: '全表 AS_PATH 搜索中（扫描全表，可能较慢）…',
     col_prefix: '前缀', col_origin: 'origin asn', col_loc: '位置', col_path: '#path',
@@ -155,8 +154,8 @@ export const STRINGS = {
     rt_hide_path: '在地球上隐藏此路径', rt_show_path: '在地球上显示此路径',
   },
   en: {
-    page_title: 'PEER.AS — BGP, IP & ASN Insights',
-    page_desc: 'PEER.AS — explore global BGP routing, IP prefixes, ASNs, AS_PATH, origins and peering. An open-source, modern and powerful online BGP Looking Glass and IP/ASN analysis tool.',
+    page_title: 'TPLINKS — BGP, IP & ASN Insights',
+    page_desc: 'TPLINKS — explore global BGP routing, IP prefixes, ASNs, AS_PATH, origins and peering. An open-source, modern and powerful online BGP Looking Glass and IP/ASN analysis tool.',
     overview: 'Overview', t_prefix: 'Prefixes', t_prefix4: 'IPv4 prefixes', t_prefix6: 'IPv6 prefixes',
     fam_all: 'All', fam_label: 'Address family (All / IPv4 / IPv6)',
     t_paths: 'Path obs', t_country: 'Countries', t_gen: 'Generated', legend: 'Legend',
@@ -170,7 +169,6 @@ export const STRINGS = {
     clear: 'Clear', src_home: 'Source', feedback: 'Issues', changelog: 'Changelog', menu: 'Menu', friends: 'Links',
     about: 'About', theme: 'Theme',
     pick_country: 'Pick a <b>country/region</b>, or type an <b>AS_PATH</b> / <b>origin AS</b> for a <b>global search</b>, or <b>subnet search</b> by IP.',
-    cn_accel_pre: 'Using the China-optimized server, sponsored by', cn_accel_post: '',
     loading: 'Loading query engine (DuckDB-WASM)…', loading_ext: 'Loading parquet extension…', querying: 'Querying…',
     searching_global: 'Global AS_PATH search (full-table scan, may be slow)…',
     page_prev: 'Prev', page_next: 'Next', page_n: 'Page {n}', export_btn: 'Export',

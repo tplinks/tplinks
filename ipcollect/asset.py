@@ -228,6 +228,7 @@ def attach(con, cfg: dict) -> dict | None:
         CREATE TABLE as_set AS SELECT
           column0 AS set_key, column1 AS source, column2 AS name, column3 AS descr, column4::INT AS n_members
         FROM read_csv('{SET_CSV.as_posix()}', header=false, auto_detect=false,
+          quote='"', escape='"',
           columns={{'column0':'VARCHAR','column1':'VARCHAR','column2':'VARCHAR','column3':'VARCHAR','column4':'VARCHAR'}});
     """)
     con.execute("DROP TABLE IF EXISTS as_set_member;")

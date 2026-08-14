@@ -1,7 +1,7 @@
 <script>
   // 入口页落地页正文(home/advanced/trace/probe,边缘 SSR)。纯展示,零 app 依赖。
   import { entryText } from './strings.js'
-  let { lang = 'zh', page = 'home', brand = 'PEER.AS' } = $props()
+  let { lang = 'zh', page = 'home', brand = 'TPLINKS' } = $props()
   const x = entryText(lang, page, brand)
 </script>
 

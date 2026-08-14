@@ -13,14 +13,7 @@ export function cycleTheme() {
 }
 
 // 彩蛋: 连点 logo 10 次解锁 Blue Archive 主题(1.5s 无操作则计数清零)。
-let logoTaps = 0
-let logoTapTimer = null
-export function tapLogo() {
-  logoTaps++
-  if (logoTapTimer) clearTimeout(logoTapTimer)
-  logoTapTimer = setTimeout(() => { logoTaps = 0 }, 1500)
-  if (logoTaps >= 10) { logoTaps = 0; applyTheme('ba') }
-}
+
 export function setLang(l) {
   S.lang = (l === 'en') ? 'en' : 'zh'
   localStorage.setItem('ipc-lang', S.lang)
