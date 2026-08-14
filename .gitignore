@@ -42,3 +42,35 @@ ipcollect/web/e2e-shot.png
 # 临时无头探针脚本(勿提交)
 ipcollect/web/_*.mjs
 ipcollect/web/probe*.mjs
+
+# Local backup files
+*.bak
+*.before_batch
+*.before_paths_batch
+
+# Local generated / debug files
+export.log
+peeringdb.json
+peeringdb_*.json
+
+# Local scratch files
+PY
+]:
+for
+server.py
+
+# Local backup files
+*.bak
+*.before_batch
+*.before_paths_batch
+
+# Local generated / debug files
+export.log
+peeringdb.json
+peeringdb_*.json
+
+# Local scratch files
+PY
+]:
+for
+server.py
